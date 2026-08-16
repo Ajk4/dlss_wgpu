@@ -48,26 +48,44 @@ pub fn register_instance_extensions(
     args: &mut CreateInstanceCallbackArgs,
     feature_support: &mut FeatureSupport,
 ) -> Result<(), RegisterInstanceExtensionsError> {
+    args.extensions.extend(required_instance_extensions_for(
+        project_id,
+        args.entry,
+        feature_support,
+    )?);
+    Ok(())
+}
+
+/// Returns the Vulkan instance extensions required by supported DLSS features.
+///
+/// Use this when the Vulkan instance is created by an external owner instead
+/// of [`create_instance`].
+pub fn required_instance_extensions_for(
+    project_id: Uuid,
+    entry: &Entry,
+    feature_support: &mut FeatureSupport,
+) -> Result<Vec<&'static CStr>, RegisterInstanceExtensionsError> {
+    let mut extensions = Vec::new();
     let mut result = Ok(());
     match required_instance_extensions(
         project_id,
         NVSDK_NGX_Feature_NVSDK_NGX_Feature_SuperSampling,
-        args.entry,
+        entry,
     ) {
-        Ok((extensions, true)) => args.extensions.extend(extensions),
+        Ok((required, true)) => extensions.extend(required),
         Ok((_, false)) => feature_support.super_resolution_supported = false,
         Err(err) => result = Err(err),
     };
     match required_instance_extensions(
         project_id,
         NVSDK_NGX_Feature_NVSDK_NGX_Feature_RayReconstruction,
-        args.entry,
+        entry,
     ) {
-        Ok((extensions, true)) => args.extensions.extend(extensions),
+        Ok((required, true)) => extensions.extend(required),
         Ok((_, false)) => feature_support.ray_reconstruction_supported = false,
         Err(err) => result = Err(err),
     };
-    result
+    result.map(|()| extensions)
 }
 
 /// Creates a wgpu [`Device`] and [`Queue`] with the extensions required for DLSS.
@@ -114,8 +132,26 @@ pub fn register_device_extensions(
     raw_adapter: &wgpu::hal::vulkan::Adapter,
     feature_support: &mut FeatureSupport,
 ) -> Result<(), RegisterInstanceExtensionsError> {
+    args.extensions.extend(required_device_extensions_for(
+        project_id,
+        raw_adapter,
+        feature_support,
+    )?);
+    Ok(())
+}
+
+/// Returns the Vulkan device extensions required by supported DLSS features.
+///
+/// Use this when the Vulkan device is created by an external owner instead of
+/// [`request_device`].
+pub fn required_device_extensions_for(
+    project_id: Uuid,
+    raw_adapter: &wgpu::hal::vulkan::Adapter,
+    feature_support: &mut FeatureSupport,
+) -> Result<Vec<&'static CStr>, RegisterInstanceExtensionsError> {
     let raw_instance = raw_adapter.shared_instance().raw_instance();
     let raw_physical_device = raw_adapter.raw_physical_device();
+    let mut extensions = Vec::new();
     let mut result = Ok(());
 
     match required_device_extensions(
@@ -125,7 +161,7 @@ pub fn register_device_extensions(
         raw_instance.handle(),
         raw_physical_device,
     ) {
-        Ok((extensions, true)) => args.extensions.extend(extensions),
+        Ok((required, true)) => extensions.extend(required),
         Ok((_, false)) => feature_support.super_resolution_supported = false,
         Err(err) => result = Err(err),
     };
@@ -137,11 +173,11 @@ pub fn register_device_extensions(
         raw_instance.handle(),
         raw_physical_device,
     ) {
-        Ok((extensions, true)) => args.extensions.extend(extensions),
+        Ok((required, true)) => extensions.extend(required),
         Ok((_, false)) => feature_support.ray_reconstruction_supported = false,
         Err(err) => result = Err(err),
     };
-    result
+    result.map(|()| extensions)
 }
 
 fn required_instance_extensions(
